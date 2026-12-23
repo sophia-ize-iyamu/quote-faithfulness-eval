@@ -1,0 +1,4 @@
+inspect-ai==0.3.298
+openai==3.76.1
+pytest==9.2.0
+matplotlib==3.10.9
