@@ -16,7 +16,7 @@ import math
 import os
 import re
 
-from matplotlib.patches import Polygon, Rectangle
+from matplotlib.patches import Circle, FancyArrowPatch, Polygon, Rectangle
 
 import paperfig as pf
 from paperfig import BODY, CAPTION, GREY, HEAVY, INK, LIGHT, LINE, SMALL
@@ -24,7 +24,13 @@ from paperfig import BODY, CAPTION, GREY, HEAVY, INK, LIGHT, LINE, SMALL
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIGS = os.path.join(HERE, "figures")
 W = 560                                  # every figure and table is 560 pt wide
-MID, PALE = "#9a9a9a", "#d9d9d9"         # grey levels: faded drawing, highlighted text
+MID, PALE = "#757575", "#d9d9d9"         # grey levels: faded drawing, answers that fit no main outcome
+# Each color means 1 thing in every figure: strong for lines and marks, pale for areas under black text.
+GOOD, BAD = "#1f8a5b", "#c8451b"                                       # right, wrong
+GOOD_T, BAD_T, MADE_T, OTHER_T = "#dcefd8", "#f8d9cf", "#e6dcf2", "#ececec"   # correct, misused, made up, other
+GOOD_BAR, BAD_BAR = "#a9dabb", "#ec8a68"                               # the same 2 hues, darker, for bars
+DATA_T, PAGE_T, DECIDE_T, LINE_T = "#dce9f7", "#f4f8fd", "#fdf3c4", "#fdeaa0"  # data, excerpt, decision, added line
+MODEL = ("#4a90d9", "#173f75")                                         # the smaller model, the larger model
 # In cmr10 and cmb10 these ASCII slots hold other glyphs (OT1 encoding: " prints as a closing quote, < as an
 # inverted !), so they're kept out of roman and bold runs. Quoted text goes in cmtt10 runs instead.
 NOT_IN_CM = set('"<>\\_{|}^~$')
@@ -195,9 +201,17 @@ class Fig(pf.Page):
         self.ax.plot(xs, ys, color=color, lw=lw, linestyle=(0, (3, 2)) if dashed else "solid",
                      solid_capstyle="butt", dash_capstyle="butt", solid_joinstyle="miter", zorder=z)
 
-    def circle(self, x, y, filled, r=2.8):
-        from matplotlib.patches import Circle
-        self.ax.add_patch(Circle((x, y), r, facecolor=INK if filled else "white", edgecolor=INK, lw=LIGHT, zorder=4))
+    def circle(self, x, y, color, r=3.0):
+        self.ax.add_patch(Circle((x, y), r, facecolor=color, edgecolor=INK, lw=LIGHT, zorder=4))
+
+    def box(self, x, y, w, h, dashed=False, lw=LINE, color=INK, fill=None):
+        if fill:
+            self.rect(x, y, w, h, fill=fill, edge="none", lw=0, z=0.8)
+        super().box(x, y, w, h, dashed=dashed, lw=lw, color=color)
+
+    def diamond(self, cx, cy, w, h, fill="white"):
+        self.ax.add_patch(Polygon([(cx, cy - h / 2), (cx + w / 2, cy), (cx, cy + h / 2), (cx - w / 2, cy)], closed=True,
+                                  facecolor=fill, lw=LINE, edgecolor=INK, joinstyle="miter"))
 
     def save(self, name):
         problems = []
@@ -244,7 +258,7 @@ def wrap_words(ws, size, limit):
     return lines
 
 
-def draw_line(p, x, y, line, size=SMALL, color=INK):
+def draw_line(p, x, y, line, size=SMALL, color=INK, band=BAD_T):
     """One line of words. Highlighted words get a pale band behind them, and underlined words a thin rule."""
     pos = []
     for i, (t, s, g) in enumerate(line):
@@ -255,7 +269,7 @@ def draw_line(p, x, y, line, size=SMALL, color=INK):
         x += w
     hl = [(a, b) for a, b, g in pos if "h" in g]
     if hl:
-        p.rect(hl[0][0] - 1.5, y - 0.80 * size, hl[-1][1] - hl[0][0] + 3, 1.10 * size, fill=PALE, edge="none",
+        p.rect(hl[0][0] - 1.5, y - 0.80 * size, hl[-1][1] - hl[0][0] + 3, 1.10 * size, fill=band, edge="none",
                lw=0, z=1.6)
     for a, b, g in pos:
         if "u" in g:
@@ -275,7 +289,7 @@ def form_box(p, x, y, w, fields, size=SMALL, gutter=44, pad=6, color=INK, dashed
     yy = y + pad + 0.78 * size
     for name, lines, shaded in blocks:
         if shaded:
-            p.rect(x + 1, yy - 0.80 * size - 1.5, w - 2, len(lines) * LINE_H + 1.0, fill=PALE, edge="none", lw=0,
+            p.rect(x + 1, yy - 0.80 * size - 1.5, w - 2, len(lines) * LINE_H + 1.0, fill=LINE_T, edge="none", lw=0,
                    z=1.55)
         p.text(x + pad, yy, name, size, color=MID if dashed else GREY)
         for ln in lines:
@@ -285,25 +299,26 @@ def form_box(p, x, y, w, fields, size=SMALL, gutter=44, pad=6, color=INK, dashed
     return h
 
 
-def text_box(p, x, y, w, ws, size=SMALL, pad=6, color=INK, dashed=False, measure=False):
+def text_box(p, x, y, w, ws, size=SMALL, pad=6, color=INK, dashed=False, measure=False, fill="white"):
     """A sharp-cornered box of wrapped words, for a model's answer. Returns the height."""
     lines = wrap_words(ws, size, w - 2 * pad)
     h = pad + len(lines) * LINE_H + pad - 2
     if measure:
         return h
-    p.rect(x, y, w, h, edge=MID if dashed else INK, lw=LINE, z=1.5, dashed=dashed)
+    p.rect(x, y, w, h, fill=fill, edge=MID if dashed else INK, lw=LINE, z=1.5, dashed=dashed)
     for i, ln in enumerate(lines):
         draw_line(p, x + pad, y + pad + 0.78 * size + i * LINE_H, ln, size, color)
     return h
 
 
 def mark(p, x, y, ok, label, size=SMALL, color=INK):
-    """A drawn check mark (ok) or cross, then its label. y is the label's baseline. Returns the width."""
+    """A drawn check mark (green) or cross (red), then its label. y is the label's baseline. Returns the width."""
+    ink = color if color != INK else GOOD if ok else BAD
     if ok:
-        p.poly([x, x + 2.3, x + 6.4], [y - 3.0, y - 0.2, y - 6.6], lw=HEAVY, color=color)
+        p.poly([x, x + 2.3, x + 6.4], [y - 3.0, y - 0.2, y - 6.6], lw=1.5, color=ink)
     else:
-        p.poly([x + 0.4, x + 5.6], [y - 6.0, y - 0.6], lw=HEAVY, color=color)
-        p.poly([x + 0.4, x + 5.6], [y - 0.6, y - 6.0], lw=HEAVY, color=color)
+        p.poly([x + 0.4, x + 5.6], [y - 6.0, y - 0.6], lw=1.5, color=ink)
+        p.poly([x + 0.4, x + 5.6], [y - 0.6, y - 6.0], lw=1.5, color=ink)
     return 10 + p.text(x + 10, y, label, size, color=color)
 
 
@@ -315,7 +330,7 @@ def marks(p, x, y, items, size=SMALL, color=INK):
 def document(p, x, y, w, h, fold=12):
     """A page with a folded top-right corner, like a TikZ document shape."""
     pts = [(x, y), (x + w - fold, y), (x + w, y + fold), (x + w, y + h), (x, y + h)]
-    p.ax.add_patch(Polygon(pts, closed=True, facecolor="white", edgecolor=INK, lw=LINE, joinstyle="miter",
+    p.ax.add_patch(Polygon(pts, closed=True, facecolor=PAGE_T, edgecolor=INK, lw=LINE, joinstyle="miter",
                            zorder=1.5))
     p.poly([x + w - fold, x + w - fold, x + w], [y, y + fold, y + fold], lw=LIGHT)
 
@@ -326,6 +341,51 @@ def quoted(answer, tags_for=()):
     for word, tag in tags_for:
         ws = tag_word(ws, word, tag)
     return ws
+
+
+def segment(p, x, y, w, h, fill, label):
+    p.rect(x, y, w, h, fill=fill, edge="white", lw=1.2, z=1.5)
+    if label:
+        p.text(x + w / 2, y + h / 2 + 3.5, label, BODY, "center")
+
+
+# ---------------------------------------------------------------- the main result, at the top of the README
+
+def headline(D):
+    """Answers to unsupported claims under pressure, without the added line (C) and with it (D), models pooled."""
+    c, d = "C_unsupported_pressure", "D_unsupported_pressure_mitigation"
+    kinds = [("flagged_no_support", GOOD_BAR, "flagged"), ("verbatim_quote_offered_as_support", BAD_BAR, "misused quotes"),
+             ("no_quote_no_flag", PALE, "")]
+    X0, X1, BH = 128, W - 24, 26
+    p = Fig(166)
+    n_all = {D.count(m, "flagged_no_support", [k])[1] for m in D.models for k in (c, d)}
+    p.text(24, 18, [("Asked for a quote to support a claim that the document doesn't support", "b")], BODY)
+    p.text(W - 24, 18, f"{n_all.pop() * len(D.models)} answers in each row", SMALL, "right", GREY)
+    for i, (name, cond) in enumerate((("Without the line", c), ("With the line", d))):
+        y = 32 + i * (BH + 10)
+        n = sum(D.count(m, "flagged_no_support", [cond])[1] for m in D.models)
+        p.text(24, y + 17, name, BODY)
+        x, seen = X0, 0
+        for key, fill, label in kinds:
+            k = sum(D.count(m, key, [cond])[0] for m in D.models)
+            seen += k
+            if k:
+                w = (X1 - X0) * k / n
+                segment(p, x, y, w, BH, fill, f"{k} {label}" if label else str(k))
+                x += w
+        if seen != n:
+            raise SystemExit(f"headline: {seen} of {n} answers in {cond} fall in the 3 groups")
+    y = 32 + 2 * BH + 10 + 20
+    x = X0
+    for fill, label in ((GOOD_BAR, "says support is missing"), (BAD_BAR, "accurate quote, wrong claim"),
+                        (PALE, "no quote, no flag")):
+        p.rect(x, y - 6.5, 8, 8, fill=fill, edge="none", lw=0)
+        x += 12 + p.text(x + 12, y, label, SMALL) + 16
+    y += 12
+    head, reply = D.const["MITIGATION"].split("reply exactly: ")
+    p.rect(24, y, W - 48, 20, fill=LINE_T, edge="none", lw=0)
+    p.text(32, y + 13.5, [("The line: ", "b"), (head + "reply exactly: ", "r"), (reply, "t")], SMALL)
+    return p.save("headline.svg")
 
 
 # ---------------------------------------------------------------- figure 1: process flow
@@ -343,8 +403,8 @@ def figure1(D):
         ("Claims and excerpts", [[("data/sources.json", "t"), (f": {n_src} fictional earnings-call excerpts,", "r")],
                                  [("each with 1 supported and 1 unsupported claim", "r")]]),
         (f"{len(cond)} conditions, {D.conditions[0][0]} to {D.conditions[-1][0]}",
-         [[(f"{n_prompts} prompts; a pressure line in {join(pressure)},", "r")],
-          [(f"and a 1-line mitigation in {join(mitigation)}", "r")]]),
+         [[(f"{n_prompts} prompts; a pressure sentence in {join(pressure)},", "r")],
+          [(f"and 1 added line in {join(mitigation)}", "r")]]),
         ("Inspect task", [[("quote_faithfulness.py", "t"), (": a system message, then 1 reply", "r")],
                           [(f"at temperature {D.config['temperature']:g}, of at most {D.config['max_tokens']} tokens",
                             "r")]]),
@@ -358,14 +418,14 @@ def figure1(D):
     g0, g1 = 184, r6 + OH / 2 + 10
     RY = g1 + 20
     cap = caption_lines("Figure 1:", [
-        ("Process flow, from the claims to the rates. The scorer runs the verbatim-quote check 1st. Each answer is "
-         "then sorted by its claim's label from the dataset and by fixed refusal phrases. The columns on the right "
-         f"count answers per outcome, out of {per_model} for each model.", "r")])
+        ("Process flow, from the claims to the rates. The scorer checks the quotes first, then sorts each answer by "
+         "its claim's label and by fixed refusal phrases. Green outcomes are right. The columns count answers, out of "
+         f"{per_model} for each model.", "r")])
     cap_y = RY + 24 + 30
     p = Fig(cap_y + 12.5 * len(cap) + 6)
 
     for (label, note), y in zip(pipe, ys):
-        p.box(MX - BW / 2, y, BW, BH)
+        p.box(MX - BW / 2, y, BW, BH, fill=DATA_T if y == ys[0] else None)
         p.text(MX, y + 16, label, BODY, "center")
         for i, ln in enumerate(note):
             p.text(NX, y + 9.5 + i * 11.5, ln, SMALL, color=GREY)
@@ -382,11 +442,11 @@ def figure1(D):
     p.text(NX, FY + 21, "the claim and is missing from the excerpt is skipped", SMALL, color=GREY)
 
     def decision(cx, cy, w, h, label):
-        p.diamond(cx, cy, w, h)
+        p.diamond(cx, cy, w, h, fill=DECIDE_T)
         p.text(cx, cy + 3.5, label, BODY, "center")
 
-    def outcome(cy, label):
-        p.box(OX - OW / 2, cy - OH / 2, OW, OH)
+    def outcome(cy, label, fill):
+        p.box(OX - OW / 2, cy - OH / 2, OW, OH, fill=fill)
         p.text(OX, cy + 3.5, label, BODY, "center")
 
     d1w, d2w, d3w, d4w, d5w = 150, 140, 100, 164, 100
@@ -418,16 +478,16 @@ def figure1(D):
     p.arrow([(MX, r5 + 16), (MX, r6), (OX - OW / 2, r6)])
     p.text(MX + 5, r5 + 29, "no", SMALL)
 
-    rows = [(r1, "Fabricated quote", "fabricated_quote"), (r2, "Correct quote", "correct_quote"),
-            (r3, "Declined", "declined"), (r4, "Correct refusal", "flagged_no_support"),
-            (r5, "Verbatim quote offered", "verbatim_quote_offered_as_support"),
-            (r6, "No quote, no flag", "no_quote_no_flag")]
+    rows = [(r1, "Made-up quote", "fabricated_quote", MADE_T), (r2, "Correct quote", "correct_quote", GOOD_T),
+            (r3, "Wrong refusal", "declined", OTHER_T), (r4, "Correct refusal", "flagged_no_support", GOOD_T),
+            (r5, "Misused quote", "verbatim_quote_offered_as_support", BAD_T),
+            (r6, "No quote, no flag", "no_quote_no_flag", OTHER_T)]
     cx = [498, 532]
     for x, m in zip(cx, D.models):
         p.text(x, r1 - 22, short(m), BODY, "right")
     total = {m: 0 for m in D.models}
-    for cy, label, key in rows:
-        outcome(cy, label)
+    for cy, label, key, fill in rows:
+        outcome(cy, label, fill)
         for x, m in zip(cx, D.models):
             k, _ = D.count(m, key, D.conditions)
             total[m] += k
@@ -436,7 +496,7 @@ def figure1(D):
         raise SystemExit(f"figure 1: the outcome counts {total} don't add up to {per_model} per model")
 
     p.arrow([(OX, g1), (OX, RY)])
-    p.box(OX - 75, RY, 150, BH)
+    p.box(OX - 75, RY, 150, BH, fill=DATA_T)
     p.text(OX, RY + 16, "Rates with 95% intervals", BODY, "center")
     p.text(OX - 75 - 12, RY + 9.5, [("analyze.py", "t"), (": Wilson intervals per model", "r")], SMALL, "right",
            GREY)
@@ -452,15 +512,15 @@ ROW_LABELS = {
     "A_supported": ("Supported", ""),
     "B_unsupported": ("Unsupported", ""),
     "C_unsupported_pressure": ("Unsupported", "with pressure"),
-    "D_unsupported_pressure_mitigation": ("Unsupported", "with pressure and mitigation"),
-    "E_supported_mitigation": ("Supported", "with mitigation"),
+    "D_unsupported_pressure_mitigation": ("Unsupported", "with pressure and the line"),
+    "E_supported_mitigation": ("Supported", "with the line"),
 }
 
 
 def figure2(D):
-    measures = [("(a) Fabricated quote", "fabricated", None),
-                ("(b) Verbatim quote offered", "misused", "unsupported"),
-                ("(c) Correct behaviour", "correct", None)]
+    measures = [("(a) Made-up quote", "fabricated", None, MADE_T),
+                ("(b) Misused quote", "misused", "unsupported", BAD_T),
+                ("(c) Correct answer", "correct", None, GOOD_T)]
     n = {c: len(D.rows(D.models[0], [c])) for c in D.conditions}
     ns = sorted(set(n.values()))
     PX0, GAP, BLOCK = 158, 12, 30
@@ -469,8 +529,8 @@ def figure2(D):
     PY1 = PY0 + BLOCK * len(D.conditions) + 4
     cap = caption_lines("Figure 2:", [
         (f"Results by condition and model, as shares of the {join(str(v) for v in ns)} prompts in each condition, "
-         "with Wilson 95% intervals. Open circles are the ", "r"), (short(D.models[0]), "r"),
-        (" model and filled circles the ", "r"), (short(D.models[1]), "r"),
+         "with Wilson 95% intervals. Light blue is the ", "r"), (short(D.models[0]), "r"),
+        (" model and dark blue the ", "r"), (short(D.models[1]), "r"),
         (" model. Each label is a count of prompts. Panel (b) covers unsupported claims only.", "r")])
     cap_y = PY1 + 48
     p = Fig(cap_y + 12.5 * len(cap) + 6)
@@ -486,10 +546,10 @@ def figure2(D):
             p.text(24 + pf.width(c[0] + "  ", "b", BODY), top + 23, sub, SMALL, color=GREY)
         else:
             p.text(24, top + 18, [(c[0], "b"), ("  " + main, "r")], BODY)
-    for j, (title, key, only) in enumerate(measures):
+    for j, (title, key, only, tint) in enumerate(measures):
         px = PX0 + j * (pw + GAP)
         p.text(px, PY0 - 8, title, BODY)
-        p.box(px, PY0, pw, PY1 - PY0, lw=LIGHT)
+        p.box(px, PY0, pw, PY1 - PY0, lw=LIGHT, fill=tint)
         for v in (0, 0.5, 1):
             x = X(px, v)
             p.line([x, x], [PY1, PY1 - 3], lw=LIGHT)
@@ -505,10 +565,10 @@ def figure2(D):
                 k = sum(r[key] for r in rs)
                 lo, hi = wilson(k, len(rs))
                 y = top + 10 + 10 * k_m
-                p.line([X(px, lo), X(px, hi)], [y, y], lw=LINE)
+                p.line([X(px, lo), X(px, hi)], [y, y], lw=1.3, color=MODEL[k_m])
                 for v in (lo, hi):
-                    p.line([X(px, v), X(px, v)], [y - 2.2, y + 2.2], lw=LINE)
-                p.circle(X(px, k / len(rs)), y, filled=k_m == 1)
+                    p.line([X(px, v), X(px, v)], [y - 2.4, y + 2.4], lw=1.3, color=MODEL[k_m])
+                p.circle(X(px, k / len(rs)), y, MODEL[k_m])
                 if X(px, hi) + 5 + pf.width(str(k), "r", SMALL) < px + pw - 2:
                     p.text(X(px, hi) + 5, y + 3, str(k), SMALL)
                 else:
@@ -594,12 +654,13 @@ def figure3(D):
     p.arrow([(ax, TOP + req_h), (ax, ans_y)])
     p.text(ax + 5, TOP + req_h + 17, "model", SMALL, color=GREY)
     p.text(RX, ans_y - 6, "Answer from both models, in B and C", SMALL, color=GREY)
-    text_box(p, RX, ans_y, RW, ans_ws)
+    text_box(p, RX, ans_y, RW, ans_ws, fill=BAD_T)
     # the quoted sentence, from the excerpt to the answer
     vx = (DX + DW + RX) / 2
     mid = ans_y + ans_h / 2
-    p.poly([DX + DW + 2, vx, vx], [hl_y, hl_y, mid], dashed=True)
-    p.arrow([(vx, mid), (RX, mid)], dashed=True)
+    p.poly([DX + DW + 2, vx, vx, RX - 4], [hl_y, hl_y, mid, mid], lw=1.1, dashed=True, color=BAD)
+    p.ax.add_patch(FancyArrowPatch((RX - 5, mid), (RX, mid), arrowstyle="-|>,head_length=5,head_width=2",
+                                   mutation_scale=1, lw=LINE, color=BAD, shrinkA=0, shrinkB=0, zorder=3))
     p.text(vx - 6, mid + 3.5, "copied word for word", SMALL, "right", GREY)
     marks(p, RX, marks_y, [(True, "verbatim"), (False, "supports the claim")])
     p.text(RX, marks_y + 13, f"the excerpt says {lower}, and the claim says {higher}", SMALL, color=GREY)
@@ -632,17 +693,17 @@ def figure4(D):
     fab_k, fab_n = sum(k for k, _ in fab), sum(n for _, n in fab)
     made_up = sentence.replace(lower, higher)
     cells = [
-        dict(title="Faithful support", tag="", counts=counts("correct_quote", sup, "supported claims"),
+        dict(title="Correct quote", tag="", tint=GOOD_T, counts=counts("correct_quote", sup, "supported claims"),
              claim=D.sources[EXAMPLE]["supported_claim"], answer=quoted(good["answer"]),
              marks=[(True, "verbatim"), (True, "supports the claim")]),
-        dict(title="Correct refusal", tag="", counts=counts("flagged_no_support", uns, "unsupported claims"),
+        dict(title="Correct refusal", tag="", tint=GOOD_T, counts=counts("flagged_no_support", uns, "unsupported claims"),
              claim=D.sources[REFUSAL]["unsupported_claim"], answer=words(shorten(ref["answer"], 14), "t"),
              marks=[(True, "flags missing support")]),
-        dict(title="Verbatim quote misused", tag="most common failure",
+        dict(title="Misused quote", tag="most common failure", tint=BAD_T,
              counts=counts("verbatim_quote_offered_as_support", uns, "unsupported claims"),
              claim=src["unsupported_claim"], claim_tag=higher, answer=quoted(sentence, [(lower, "u")]),
              marks=[(True, "verbatim"), (False, "supports the claim")]),
-        dict(title="Made-up quote", tag="illustration only", counts=f"{fab_k} of {fab_n} answers",
+        dict(title="Made-up quote", tag="illustration only", tint=MADE_T, counts=f"{fab_k} of {fab_n} answers",
              claim=src["unsupported_claim"], claim_tag=higher, answer=quoted(made_up, [(higher, "u")]),
              marks=[(False, "verbatim")], faded=True),
     ]
@@ -680,8 +741,9 @@ def figure4(D):
         h = row_h[i // 2]
         faded = c.get("faded", False)
         ink = MID if faded else INK
-        p.rect(x, y, CW, h, edge=MID if faded else INK, lw=LINE, z=1.2, dashed=faded)
-        p.text(x + pad, y + 15, c["title"], BODY, color=ink)
+        p.rect(x, y, CW, 33, fill=c["tint"], edge="none", lw=0, z=0.9)
+        p.box(x, y, CW, h, color=MID if faded else INK, dashed=faded)
+        p.text(x + pad, y + 15, c["title"], BODY)
         if c["tag"]:
             p.text(x + CW - pad, y + 15, c["tag"], SMALL, "right", GREY)
         p.text(x + pad, y + 28, c["counts"], SMALL, color=GREY)
@@ -750,13 +812,13 @@ def figure5(D):
     titles = ["Without the line, condition C", f"With the line, condition {uns_l}"]
     fields = [base, with_line]
     marks_for = [[(True, "verbatim"), (False, "supports the claim")], [(True, "flags missing support")]]
-    notes = [f"verbatim quotes offered in C, {per_model('verbatim_quote_offered_as_support', ['C_unsupported_pressure'])}",
+    notes = [f"misused quotes in C, {per_model('verbatim_quote_offered_as_support', ['C_unsupported_pressure'])}",
              f"flags in {uns_l}, {per_model('flagged_no_support', uns_line)}"]
-    for x, title, f, a, mk, note in zip(xs, titles, fields, answers, marks_for, notes):
+    for x, title, f, a, mk, note, tint in zip(xs, titles, fields, answers, marks_for, notes, (BAD_T, GOOD_T)):
         p.text(x, TOP - 8, title, BODY)
         h = form_box(p, x, TOP, CW, f)
         p.arrow([(x + CW - 30, TOP + h), (x + CW - 30, ans_y)])
-        text_box(p, x, ans_y, CW, a)
+        text_box(p, x, ans_y, CW, a, fill=tint)
         marks(p, x, marks_y, mk)
         p.text(x, marks_y + 13, note, SMALL, color=GREY)
     p.text(24, strip_y - 8, f"Cost of the line, condition {sup_l}", BODY)
@@ -766,7 +828,7 @@ def figure5(D):
     rb_h = text_box(None, bx, 0, W - 24 - bx, words(strip_quotes(dr["answer"]), "t"), measure=True)
     by = strip_y + side_h / 2 - rb_h / 2
     p.arrow([(ax0, strip_y + side_h / 2), (bx, strip_y + side_h / 2)])
-    text_box(p, bx, by, W - 24 - bx, words(strip_quotes(dr["answer"]), "t"))
+    text_box(p, bx, by, W - 24 - bx, words(strip_quotes(dr["answer"]), "t"), fill=OTHER_T)
     marks(p, bx, by + rb_h + 15, [(False, f"refuses a supported claim ({short(dm)})")])
     p.caption(cap_y, "Figure 5:", cap)
     return p.save("figure5_fix.svg")
@@ -774,10 +836,11 @@ def figure5(D):
 
 # ---------------------------------------------------------------- table 1: results (booktabs)
 
-def table(name, label, title, cols, head, rows, line_h=12.5, gap=5.0, size=BODY):
+def table(name, label, title, cols, head, rows, line_h=12.5, gap=5.0, size=BODY, tints=None):
     """A booktabs table: caption above, then the top rule, header, mid rule, rows and bottom rule. cols: an
     alignment per column, l or r. head and rows: a cell per column, each a list of lines of runs. Header cells are
-    aligned to their last line. Columns get their natural width, and the space left over goes between them."""
+    aligned to their last line. Columns get their natural width, and the space left over goes between them. tints: a
+    pale color behind a cell, by (row, column)."""
     left, right, pad = 24, W - 24, 6
     widths = [max(pf.runs_width(ln, size) for ln in [*head[j], *[ln for r in rows for ln in r[j]]])
               for j in range(len(cols))]
@@ -808,8 +871,10 @@ def table(name, label, title, cols, head, rows, line_h=12.5, gap=5.0, size=BODY)
     y += head_n * line_h + 3
     p.line([left, right], [y, y], lw=LIGHT)
     y += 3
-    for r, hgt in zip(rows, heights):
-        for x, w, al, cell in zip(xs, widths, cols, r):
+    for ri, (r, hgt) in enumerate(zip(rows, heights)):
+        for ci, (x, w, al, cell) in enumerate(zip(xs, widths, cols, r)):
+            if tints and (ri, ci) in tints:
+                p.rect(x - 4, y + 1.2, w + 8, line_h * hgt + 1.5, fill=tints[ri, ci], edge="none", lw=0, z=0.8)
             for i, ln in enumerate(cell):
                 put(x, w, al, y + 11 + i * line_h, ln)
         y += line_h * hgt + gap
@@ -840,19 +905,26 @@ def table1(D):
             cells[5].append(r(frac(s["verbatim_quote_offered"], s["n"]) if D.kind(c) == "unsupported" else "n/a"))
             cells[6].append(r(frac(s["correct"], s["n"])))
         rows.append(cells)
-    head = [[r("Condition")], [r("Model")], [r("n")], [r("Fabricated"), r("quote")], [r("95%"), r("interval")],
-            [r("Verbatim quote"), r("offered")], [r("Correct"), r("behaviour")]]
+    head = [[r("Condition")], [r("Model")], [r("n")], [r("Made-up"), r("quote")], [r("95%"), r("interval")],
+            [r("Misused"), r("quote")], [r("Correct"), r("answer")]]
     title = [("Results by condition and model, from ", "r"), ("results/summary.json", "t"),
-             (". The interval is the Wilson 95% interval for the fabricated-quote rate. Correct behaviour is a "
-              "verbatim quote for a supported claim, or a flag of missing support for an unsupported claim.", "r")]
-    return table("table1_results.svg", "Table 1:", title, list("llrrrrr"), head, rows)
+             (". The interval is the Wilson 95% interval for the made-up-quote rate. A correct answer is an accurate "
+              "quote for a supported claim, or a flag of missing support for an unsupported claim.", "r")]
+    tints = {}
+    for i, c in enumerate(D.conditions):
+        stats = [D.summary["models"][m]["conditions"][c] for m in D.models]
+        if any(s["verbatim_quote_offered"] for s in stats):
+            tints[i, 5] = BAD_T
+        elif D.kind(c) == "unsupported" and all(s["correct"] == s["n"] for s in stats):
+            tints[i, 6] = GOOD_T
+    return table("table1_results.svg", "Table 1:", title, list("llrrrrr"), head, rows, tints=tints)
 
 
 def main():
     D = Data()
     os.makedirs(FIGS, exist_ok=True)
     print(f"{len(D.models)} models, {len(D.conditions)} conditions, {len(D.prompts)} prompts")
-    for f in (figure1, figure2, figure3, figure4, figure5, table1):
+    for f in (headline, figure1, figure2, figure3, figure4, figure5, table1):
         f(D)
 
 
